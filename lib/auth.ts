@@ -116,3 +116,35 @@ export async function requireUser(req: Request) {
     throw error;
   }
 }
+
+
+/** Wraps a route handler with uniform error handling. */
+export function handle<C = unknown>(
+  fn: (req: Request, ctx: C) => Promise<Response | object>
+) {
+  return async (req: Request, ctx: C) => {
+    try {
+      const out = await fn(req, ctx);
+
+      return out instanceof Response
+        ? out
+        : NextResponse.json(out);
+    } catch (e: any) {
+      const status = e instanceof HttpError ? e.status : 500;
+
+      if (status === 500) {
+        console.error(e);
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            status === 500
+              ? "Something went wrong"
+              : e.message,
+        },
+        { status }
+      );
+    }
+  };
+}
