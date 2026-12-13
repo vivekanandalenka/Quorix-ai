@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
+
+html, body { height: 100%; }
+
+/* Overflow safety (desktop + mobile) */
+html, body { max-width: 100%; overflow-x: hidden; }
+img, video { max-width: 100%; height: auto; }
+
+/* THEME: soft aurora glow behind the whole app */
+body {
+  background-image:
+    radial-gradient(900px 500px at 85% -10%, rgba(117, 103, 251, 0.10), transparent 60%),
+    radial-gradient(700px 420px at -5% 105%, rgba(194, 67, 247, 0.07), transparent 60%);
+  background-attachment: fixed;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(900px 520px at 85% -10%, rgba(117, 103, 251, 0.22), transparent 60%),
+    radial-gradient(700px 440px at -5% 105%, rgba(194, 67, 247, 0.14), transparent 60%);
+}
+
+::selection { background: rgba(117, 103, 251, 0.28); }
+
+/* THEME: slim violet scrollbars everywhere */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(117, 103, 251, 0.35) transparent;
+}
+
+/* ADDED: hides the scrollbar but keeps scrolling (used by the sidebar list) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Chat reply text */
+.prose-chat { min-width: 0; overflow-wrap: anywhere; }
+.prose-chat code:not(pre code) {
+  background: rgba(117, 103, 251, 0.14);
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.9em;
+}
+
+/* 3-dot wave while the AI is typing (brand gradient dots) */
+@keyframes quorix-wave {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-6px); opacity: 1; }
+}
+
+.quorix-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #7567fb, #c243f7);
+  animation: quorix-wave 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quorix-dot { animation: none; opacity: 0.7; }
+}
+
+/* ADDED: bigger text (everything that uses rem sizes scales together) */
+html { font-size: 16px; }
+
+@media (min-width: 768px) {
+  html { font-size: 17px; }
+}
