@@ -98,7 +98,12 @@ export const POST = handle(async (req) => {
     const imageBuffer = await generateImage(finalPrompt);
 
     // 2) CHANGED: store in MongoDB instead of Cloudflare Images
-    const saved = await saveGeneratedImage(user.uid, imageBuffer);
+   const saved = await saveGeneratedImage(
+  user.uid,
+  imageBuffer,
+  prompt,
+  chatId
+);
 
     imageUrl = saved.imageUrl;
 
