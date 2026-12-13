@@ -48,9 +48,10 @@ export const POST = handle(async (req) => {
 
   // CHANGED: store in MongoDB instead of Cloudflare Images
   const { publicId, imageUrl } = await saveGeneratedImage(
-    user.uid,
-    imageBytes
-  );
+  user.uid,
+  imageBytes,
+  prompt
+);
 
   // Save image in user's library
   await LibraryImage.create({
