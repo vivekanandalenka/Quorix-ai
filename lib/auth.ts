@@ -53,12 +53,39 @@ export async function requireUser(req: Request) {
     );
   }
 
+  try {
   return await User.create({
     uid: decoded.uid,
-    email: decoded.email,
+    email: decoded.email?.trim().toLowerCase(),
     name: decoded.name,
     photoURL: decoded.picture,
   });
+} catch (error: any) {
+  // Handle duplicate key errors
+  if (error.code === 11000) {
+    const existingUser = await User.findOne({
+      uid: decoded.uid,
+    });
+
+    if (existingUser) {
+      return existingUser;
+    }
+
+    const emailUser = decoded.email
+      ? await User.findOne({
+          email: decoded.email.trim().toLowerCase(),
+        })
+      : null;
+
+    if (emailUser) {
+      throw new HttpError(
+        409,
+        "This email is already linked to another account."
+      );
+    }
+  }
+
+  throw error;
 }
 
 
