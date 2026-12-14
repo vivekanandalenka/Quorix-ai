@@ -1,9 +1,10 @@
+
 import { handle, requireUser, HttpError } from "@/lib/auth";
 import { getOrCreateChat } from "@/lib/chatStore";
 import { groqChat, LLMMessage, generateImage } from "@/lib/ai";
-import { detectIntent } from "@/lib/intent"; // CHANGED: decides image / pdf / normal chat
+import { detectIntent } from "@/lib/intent";
 import { saveGeneratedImage, saveGeneratedFile } from "@/lib/imageStore";
-import { markdownToPdf, pdfFileName } from "@/lib/pdf"; // ADDED
+import { markdownToPdf, pdfFileName } from "@/lib/pdf";
 
 export const maxDuration = 60;
 
@@ -15,22 +16,23 @@ const SYSTEM = [
   "You are Quorix AI, a smart and friendly assistant inside a chat app.",
   "",
   "Reply style:",
-  "- Write clean, well-structured Markdown. Use short ## headings for longer answers, **bold** only for key terms, numbered lists for steps, and tables for comparisons.",
-  "- Put ALL code, commands and file contents inside fenced code blocks with a language tag, for example ```tsx or ```bash. Never write code as plain text.",
-  "- Do not use decorative asterisks or raw HTML. Keep paragraphs short and easy to scan. A few relevant emojis are fine, but do not overuse them.",
+  "- Write clean, well-structured Markdown. Use short ## headings for longer answers, **bold** only for key points, numbered lists for steps, and tables for comparisons.",
+  "- Put ALL code, commands and file contents inside fenced code blocks with a language tag, for example ```tsx or ```bash.",
+  "- Do not use decorative asterisks or raw HTML.",
   "- Reply in the same language the user writes in (English, Hindi or Hinglish).",
   "- Be accurate and direct: give the answer first, then a short explanation.",
-  "- The app creates real images and real PDF files automatically when the user asks for them. Never draw ASCII art or SVG as a substitute for a picture, and never write code to create a PDF unless the user explicitly asks for that code.",
+  "- The app creates real images and real PDF files automatically when the user asks for them. Never write code to create a PDF unless the user explicitly asks for that code.",
 ].join("\n");
 
-// ADDED: instructions for writing the text of a PDF document
 const DOC_SYSTEM = [
-  "You write complete, well-organised documents that will be turned into a PDF file.",
-  "Output ONLY the document in Markdown: start with one # title, then ## sections.",
-  "Use short paragraphs, bullet lists, numbered lists and tables where they help. Put code in fenced code blocks.",
-  "No introduction like 'Here is your document' and no closing remarks. Do not use emojis.",
-  "Write in the language the user writes in, but only with Latin letters (English or Hinglish). Never use Hindi or Devanagari script.",
-  "Make it detailed but easy to read: about 1 to 3 pages unless the user asks for a different length.",
+  "You write complete, well-organised documents that will be converted into real PDF files.",
+  "Output ONLY the document in Markdown.",
+  "Start with one # title, followed by ## sections.",
+  "Use short paragraphs, bullet lists, numbered lists and tables where useful.",
+  "Put code examples inside fenced code blocks.",
+  "Do not include an introduction or closing remarks outside the document.",
+  "Write in the language the user writes in, using Latin letters.",
+  "Make the document detailed but easy to read.",
 ].join("\n");
 
 export const POST = handle(async (req) => {
@@ -57,6 +59,7 @@ export const POST = handle(async (req) => {
   let prompt = message;
   const images: string[] = [];
 
+  // Process attachments
   for (const a of attachments.slice(0, 4)) {
     if (a.kind === "text" && typeof a.content === "string") {
       prompt += `\n\n[Attached file: ${a.name}]\n${a.content.slice(
@@ -74,35 +77,34 @@ export const POST = handle(async (req) => {
     }
   }
 
-  // Let the AI decide: image, PDF, or a normal chat reply.
-  // Skipped for long messages, code blocks and messages with attachments.
- const asksForPdf =
-  /\bpdf\b/i.test(message) &&
-  /\b(create|make|generate|download|export|convert|prepare|build)\b/i.test(
-    message
-  );
-const intent =
-  !imageMode &&
-  images.length === 0 &&
-  prompt === message
-    ? asksForPdf
-      ? {
-          type: "pdf" as const,
-          title:
-            message.match(/^#\s+(.+)$/m)?.[1]?.trim() ||
-            "Quorix AI Document",
-          fromPrevious: false,
-        }
-      : message.length <= 400 && !message.includes("```")
-        ? await detectIntent(
-            message,
-            chat.messages.slice(-4).map((m: any) => ({
-              role: m.role,
-              content: m.content,
-            }))
-          )
-        : null
-    : null;
+  // Detect explicit PDF requests, including long messages and code blocks.
+  const asksForPdf =
+    /\bpdf\b/i.test(message) &&
+    /\b(create|make|generate|download|export|convert|prepare|build)\b/i.test(
+      message
+    );
+
+  // Detect intent
+  const intent =
+    !imageMode && images.length === 0 && prompt === message
+      ? asksForPdf
+        ? {
+            type: "pdf" as const,
+            title:
+              message.match(/^#\s+(.+)$/m)?.[1]?.trim() ||
+              "Quorix AI Document",
+            fromPrevious: false,
+          }
+        : message.length <= 400 && !message.includes("```")
+          ? await detectIntent(
+              message,
+              chat.messages.slice(-4).map((m: any) => ({
+                role: m.role,
+                content: m.content,
+              }))
+            )
+          : null
+      : null;
 
   const makeImage = imageMode || intent?.type === "image";
   const makePdf = !makeImage && intent?.type === "pdf";
@@ -112,9 +114,13 @@ const intent =
   let fileUrl: string | undefined;
   let fileName: string | undefined;
 
+  // ==========================================
+  // IMAGE GENERATION
+  // ==========================================
+
   if (makeImage) {
-    // IMAGE GENERATION (from normal text)
-    const finalPrompt = intent?.type === "image" ? intent.prompt : prompt;
+    const finalPrompt =
+      intent?.type === "image" ? intent.prompt : prompt;
 
     const imageBuffer = await generateImage(finalPrompt);
 
@@ -127,46 +133,68 @@ const intent =
 
     imageUrl = saved.imageUrl;
     reply = "Here is your image 🎨";
-} else if (makePdf) {
-    // ADDED: PDF CREATION (from normal text)
+  }
+
+  // ==========================================
+  // PDF GENERATION
+  // ==========================================
+
+  else if (makePdf) {
     let markdown = "";
 
-    // "is answer ka pdf bana do": use the previous answer as it is
-    if (intent.fromPrevious) {
+    const pdfTitle =
+      intent?.type === "pdf"
+        ? intent.title
+        : "Quorix AI Document";
+
+    // Use previous assistant answer if requested
+    if (intent?.type === "pdf" && intent.fromPrevious) {
       const previous = [...chat.messages]
         .reverse()
         .find(
           (m: any) =>
-            m.role === "assistant" && m.content && !m.imageUrl && !m.fileUrl
+            m.role === "assistant" &&
+            m.content &&
+            !m.imageUrl &&
+            !m.fileUrl
         );
 
       markdown = previous?.content ?? "";
     }
 
-    // otherwise let the AI write the document
+    // Generate document content without sending old chat history.
     if (!markdown.trim()) {
-      const history: LLMMessage[] = chat.messages
-        .slice(-6)
-        .map((m: any) => ({ role: m.role, content: m.content }));
-
       markdown = await groqChat(
         [
-          { role: "system", content: DOC_SYSTEM },
-          ...history,
-          { role: "user", content: message },
+          {
+            role: "system",
+            content: DOC_SYSTEM,
+          },
+          {
+            role: "user",
+            content: message.slice(0, 8000),
+          },
         ],
         false,
-        { temperature: 0.5, maxTokens: 4096 }
+        {
+          temperature: 0.5,
+          maxTokens: 2000,
+        }
       );
     }
 
     if (!markdown.trim()) {
-      throw new HttpError(502, "Could not write the document. Please try again.");
+      throw new HttpError(
+        502,
+        "Could not write the document. Please try again."
+      );
     }
 
-    const pdfBytes = await markdownToPdf(markdown, intent.title);
-    const name = pdfFileName(intent.title);
+    // Convert Markdown into an actual PDF
+    const pdfBytes = await markdownToPdf(markdown, pdfTitle);
+    const name = pdfFileName(pdfTitle);
 
+    // Save PDF using existing storage
     const saved = await saveGeneratedFile(
       user.uid,
       pdfBytes,
@@ -177,8 +205,13 @@ const intent =
     fileUrl = saved.fileUrl;
     fileName = name;
     reply = "Your PDF is ready 📄";
-  } else {
-    // NORMAL TEXT / VISION CHAT MODE
+  }
+
+  // ==========================================
+  // NORMAL TEXT / VISION CHAT
+  // ==========================================
+
+  else {
     const history: LLMMessage[] = chat.messages
       .slice(-20)
       .map((m: any) => ({
@@ -190,7 +223,10 @@ const intent =
       ? {
           role: "user",
           content: [
-            { type: "text", text: prompt },
+            {
+              type: "text",
+              text: prompt,
+            },
             ...images.map((url) => ({
               type: "image_url" as const,
               image_url: { url },
@@ -210,7 +246,10 @@ const intent =
     reply = reply || "Sorry, I couldn't generate a response.";
   }
 
-  // Save user message
+  // ==========================================
+  // SAVE USER MESSAGE
+  // ==========================================
+
   chat.messages.push({
     role: "user",
     content: message,
@@ -220,7 +259,10 @@ const intent =
     })),
   });
 
-  // Save assistant response (with the image or PDF link, if any)
+  // ==========================================
+  // SAVE ASSISTANT RESPONSE
+  // ==========================================
+
   chat.messages.push({
     role: "assistant",
     content: reply,
@@ -228,7 +270,10 @@ const intent =
     ...(fileUrl ? { fileUrl, fileName } : {}),
   });
 
-  // Generate title for new chats
+  // ==========================================
+  // GENERATE CHAT TITLE
+  // ==========================================
+
   if (chat.title === "New chat") {
     try {
       if (!makeImage && !makePdf) {
@@ -255,6 +300,7 @@ const intent =
     }
   }
 
+  // Save chat
   await chat.save();
 
   return {
