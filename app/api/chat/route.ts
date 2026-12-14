@@ -76,20 +76,33 @@ export const POST = handle(async (req) => {
 
   // Let the AI decide: image, PDF, or a normal chat reply.
   // Skipped for long messages, code blocks and messages with attachments.
-  const intent =
-    !imageMode &&
-    images.length === 0 &&
-    prompt === message &&
-    message.length <= 400 &&
-    !message.includes("```")
-      ? await detectIntent(
-          message,
-          chat.messages.slice(-4).map((m: any) => ({
-            role: m.role,
-            content: m.content,
-          }))
-        )
-      : null;
+ const asksForPdf =
+  /\bpdf\b/i.test(message) &&
+  /\b(create|make|generate|download|export|convert|prepare|build)\b/i.test(
+    message
+  );
+const intent =
+  !imageMode &&
+  images.length === 0 &&
+  prompt === message
+    ? asksForPdf
+      ? {
+          type: "pdf" as const,
+          title:
+            message.match(/^#\s+(.+)$/m)?.[1]?.trim() ||
+            "Quorix AI Document",
+          fromPrevious: false,
+        }
+      : message.length <= 400 && !message.includes("```")
+        ? await detectIntent(
+            message,
+            chat.messages.slice(-4).map((m: any) => ({
+              role: m.role,
+              content: m.content,
+            }))
+          )
+        : null
+    : null;
 
   const makeImage = imageMode || intent?.type === "image";
   const makePdf = !makeImage && intent?.type === "pdf";
@@ -114,7 +127,7 @@ export const POST = handle(async (req) => {
 
     imageUrl = saved.imageUrl;
     reply = "Here is your image 🎨";
-  } else if (intent?.type === "pdf") {
+} else if (makePdf) {
     // ADDED: PDF CREATION (from normal text)
     let markdown = "";
 
