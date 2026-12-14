@@ -107,6 +107,14 @@ export const POST = handle(async (req) => {
   const makeImage = imageMode || intent?.type === "image";
   const makePdf = !makeImage && intent?.type === "pdf";
 
+  console.log("QUORIX REQUEST DEBUG:", {
+  message,
+  asksForPdf,
+  intent,
+  makeImage,
+  makePdf,
+});
+
   let reply = "";
   let imageUrl: string | undefined;
   let fileUrl: string | undefined;
