@@ -10,7 +10,7 @@ export type Attachment = {
   dataUrl?: string;
 };
 
-const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES = 3 * 1024 * 1024;
 const TEXT_EXT = [".txt", ".md", ".csv", ".json"];
 
 export default function ChatInput({

@@ -11,7 +11,6 @@ function detectContentType(bytes: Buffer): string {
 }
 
 // Saves a generated image in MongoDB AND in the user's Library
-// CHANGED: now needs prompt and chatId, so the Library entry is created here
 export async function saveGeneratedImage(
   userId: string,
   bytes: Buffer,
@@ -30,7 +29,7 @@ export async function saveGeneratedImage(
     data: bytes,
   });
 
-  // 2) ADDED: the Library entry (every generated image goes here automatically)
+  // 2) the Library entry (every generated image goes here automatically)
   await LibraryImage.create({
     userId,
     imageUrl,
@@ -40,4 +39,24 @@ export async function saveGeneratedImage(
   });
 
   return { publicId, imageUrl };
+}
+
+// ADDED: saves any other generated file (for example a PDF). Not added to the image Library.
+export async function saveGeneratedFile(
+  userId: string,
+  bytes: Buffer,
+  contentType: string,
+  fileName: string
+) {
+  const publicId = crypto.randomBytes(16).toString("hex");
+
+  await ImageFile.create({
+    publicId,
+    userId,
+    contentType,
+    fileName,
+    data: bytes,
+  });
+
+  return { publicId, fileUrl: `/api/files/${publicId}` };
 }

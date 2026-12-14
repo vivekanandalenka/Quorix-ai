@@ -6,13 +6,15 @@ import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, Check, Copy, Download, Paperclip, X } from "lucide-react";
+import { Bot, Check, Copy, Download, ExternalLink, FileText, Paperclip, X } from "lucide-react";
 import { downloadImage } from "@/lib/api";
 
 export type Msg = {
   role: "user" | "assistant";
   content: string;
   imageUrl?: string;
+    fileUrl?: string;
+  fileName?: string;
   attachments?: { name: string; type: string }[];
 };
 
@@ -326,6 +328,41 @@ export default function MessageBubble({ m }: { m: Msg }) {
                 className="w-64 max-w-full sm:w-72"
               />
             </button>
+          </div>
+        )}
+
+                {/* ADDED: PDF card (Open + Download) */}
+        {m.fileUrl && (
+          <div className="mt-3 flex max-w-full items-center gap-3 rounded-xl border border-gray-200 p-3 dark:border-zinc-700 sm:max-w-sm">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300">
+              <FileText className="h-6 w-6" />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-semibold">
+                {m.fileName || "document.pdf"}
+              </p>
+              <p className="text-xs text-gray-500 dark:text-zinc-400">PDF document</p>
+            </div>
+
+            <a
+              href={m.fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open"
+              className="rounded-md p-2 hover:bg-gray-100 dark:hover:bg-zinc-800"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </a>
+
+            <a
+              href={`${m.fileUrl}?download=1`}
+              download={m.fileName || "document.pdf"}
+              title="Download PDF"
+              className="rounded-md p-2 hover:bg-gray-100 dark:hover:bg-zinc-800"
+            >
+              <Download className="h-4 w-4" />
+            </a>
           </div>
         )}
 

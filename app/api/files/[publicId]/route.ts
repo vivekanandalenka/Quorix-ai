@@ -3,8 +3,8 @@ import ImageFile from "@/models/ImageFile";
 
 type Ctx = { params: Promise<{ publicId: string }> };
 
-// Serves a stored image. Works inside <img src="...">.
-export async function GET(_req: Request, ctx: Ctx) {
+// Serves a stored file (image or PDF). Works inside <img src> and as a download link.
+export async function GET(req: Request, ctx: Ctx) {
   const { publicId } = await ctx.params;
 
   // ids are 32 hex characters
@@ -22,11 +22,21 @@ export async function GET(_req: Request, ctx: Ctx) {
 
   const body = new Uint8Array(file.data as Buffer);
 
-  return new Response(body, {
-    headers: {
-      "Content-Type": file.contentType || "image/jpeg",
-      "Content-Length": String(body.length),
-      "Cache-Control": "public, max-age=31536000, immutable",
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": file.contentType || "image/jpeg",
+    "Content-Length": String(body.length),
+    "Cache-Control": "public, max-age=31536000, immutable",
+  };
+
+  // ADDED: PDFs open in the browser, or download when ?download=1 is used
+  const isPdf = file.contentType === "application/pdf";
+  const download = new URL(req.url).searchParams.get("download") === "1";
+
+  if (isPdf || download) {
+    const safeName = String(file.fileName || "document.pdf").replace(/[^\w.\- ]/g, "_");
+
+    headers["Content-Disposition"] = `${download ? "attachment" : "inline"}; filename="${safeName}"`;
+  }
+
+  return new Response(body, { headers });
 }

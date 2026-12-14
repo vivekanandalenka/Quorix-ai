@@ -1,13 +1,9 @@
 import { handle, requireUser, HttpError } from "@/lib/auth";
 import { getOrCreateChat } from "@/lib/chatStore";
-import {
-  groqChat,
-  LLMMessage,
-  generateImage,
-  detectImageRequest,
-} from "@/lib/ai";
-import { saveGeneratedImage } from "@/lib/imageStore"; // CHANGED
-import LibraryImage from "@/models/LibraryImage";
+import { groqChat, LLMMessage, generateImage } from "@/lib/ai";
+import { detectIntent } from "@/lib/intent"; // CHANGED: decides image / pdf / normal chat
+import { saveGeneratedImage, saveGeneratedFile } from "@/lib/imageStore";
+import { markdownToPdf, pdfFileName } from "@/lib/pdf"; // ADDED
 
 export const maxDuration = 60;
 
@@ -24,7 +20,17 @@ const SYSTEM = [
   "- Do not use decorative asterisks or raw HTML. Keep paragraphs short and easy to scan. A few relevant emojis are fine, but do not overuse them.",
   "- Reply in the same language the user writes in (English, Hindi or Hinglish).",
   "- Be accurate and direct: give the answer first, then a short explanation.",
-  "- The app creates real images automatically when the user asks for a picture. Never draw ASCII art or SVG as a substitute for a picture. Only write SVG or ASCII if the user explicitly asks for that code.",
+  "- The app creates real images and real PDF files automatically when the user asks for them. Never draw ASCII art or SVG as a substitute for a picture, and never write code to create a PDF unless the user explicitly asks for that code.",
+].join("\n");
+
+// ADDED: instructions for writing the text of a PDF document
+const DOC_SYSTEM = [
+  "You write complete, well-organised documents that will be turned into a PDF file.",
+  "Output ONLY the document in Markdown: start with one # title, then ## sections.",
+  "Use short paragraphs, bullet lists, numbered lists and tables where they help. Put code in fenced code blocks.",
+  "No introduction like 'Here is your document' and no closing remarks. Do not use emojis.",
+  "Write in the language the user writes in, but only with Latin letters (English or Hinglish). Never use Hindi or Devanagari script.",
+  "Make it detailed but easy to read: about 1 to 3 pages unless the user asks for a different length.",
 ].join("\n");
 
 export const POST = handle(async (req) => {
@@ -68,15 +74,15 @@ export const POST = handle(async (req) => {
     }
   }
 
-  // Let the AI decide if this normal message is an image request.
+  // Let the AI decide: image, PDF, or a normal chat reply.
   // Skipped for long messages, code blocks and messages with attachments.
-  const imagePrompt =
+  const intent =
     !imageMode &&
     images.length === 0 &&
     prompt === message &&
     message.length <= 400 &&
     !message.includes("```")
-      ? await detectImageRequest(
+      ? await detectIntent(
           message,
           chat.messages.slice(-4).map((m: any) => ({
             role: m.role,
@@ -85,38 +91,79 @@ export const POST = handle(async (req) => {
         )
       : null;
 
-  const makeImage = imageMode || imagePrompt !== null;
+  const makeImage = imageMode || intent?.type === "image";
+  const makePdf = !makeImage && intent?.type === "pdf";
 
   let reply = "";
   let imageUrl: string | undefined;
+  let fileUrl: string | undefined;
+  let fileName: string | undefined;
 
-  // IMAGE GENERATION (from normal text)
   if (makeImage) {
-    const finalPrompt = imagePrompt ?? prompt;
+    // IMAGE GENERATION (from normal text)
+    const finalPrompt = intent?.type === "image" ? intent.prompt : prompt;
 
-    // 1) Generate with Cloudflare Workers AI (FLUX, free)
     const imageBuffer = await generateImage(finalPrompt);
 
-    // 2) CHANGED: store in MongoDB instead of Cloudflare Images
-   const saved = await saveGeneratedImage(
-  user.uid,
-  imageBuffer,
-  prompt,
-  chatId
-);
+    const saved = await saveGeneratedImage(
+      user.uid,
+      imageBuffer,
+      finalPrompt,
+      chat._id
+    );
 
     imageUrl = saved.imageUrl;
-
-    // 3) Save in the user's Library
-    await LibraryImage.create({
-      userId: user.uid,
-      imageUrl: saved.imageUrl,
-      publicId: saved.publicId,
-      prompt: finalPrompt,
-      chatId: chat._id,
-    });
-
     reply = "Here is your image 🎨";
+  } else if (intent?.type === "pdf") {
+    // ADDED: PDF CREATION (from normal text)
+    let markdown = "";
+
+    // "is answer ka pdf bana do": use the previous answer as it is
+    if (intent.fromPrevious) {
+      const previous = [...chat.messages]
+        .reverse()
+        .find(
+          (m: any) =>
+            m.role === "assistant" && m.content && !m.imageUrl && !m.fileUrl
+        );
+
+      markdown = previous?.content ?? "";
+    }
+
+    // otherwise let the AI write the document
+    if (!markdown.trim()) {
+      const history: LLMMessage[] = chat.messages
+        .slice(-6)
+        .map((m: any) => ({ role: m.role, content: m.content }));
+
+      markdown = await groqChat(
+        [
+          { role: "system", content: DOC_SYSTEM },
+          ...history,
+          { role: "user", content: message },
+        ],
+        false,
+        { temperature: 0.5, maxTokens: 4096 }
+      );
+    }
+
+    if (!markdown.trim()) {
+      throw new HttpError(502, "Could not write the document. Please try again.");
+    }
+
+    const pdfBytes = await markdownToPdf(markdown, intent.title);
+    const name = pdfFileName(intent.title);
+
+    const saved = await saveGeneratedFile(
+      user.uid,
+      pdfBytes,
+      "application/pdf",
+      name
+    );
+
+    fileUrl = saved.fileUrl;
+    fileName = name;
+    reply = "Your PDF is ready 📄";
   } else {
     // NORMAL TEXT / VISION CHAT MODE
     const history: LLMMessage[] = chat.messages
@@ -160,17 +207,18 @@ export const POST = handle(async (req) => {
     })),
   });
 
-  // Save assistant response and generated image URL
+  // Save assistant response (with the image or PDF link, if any)
   chat.messages.push({
     role: "assistant",
     content: reply,
     ...(imageUrl ? { imageUrl } : {}),
+    ...(fileUrl ? { fileUrl, fileName } : {}),
   });
 
   // Generate title for new chats
   if (chat.title === "New chat") {
     try {
-      if (!makeImage) {
+      if (!makeImage && !makePdf) {
         const title = await groqChat([
           {
             role: "system",
@@ -201,5 +249,6 @@ export const POST = handle(async (req) => {
     chat,
     reply,
     imageUrl: imageUrl || null,
+    fileUrl: fileUrl || null,
   };
 });
