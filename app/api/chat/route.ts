@@ -78,11 +78,9 @@ export const POST = handle(async (req) => {
   }
 
   // Detect explicit PDF requests, including long messages and code blocks.
-  const asksForPdf =
-    /\bpdf\b/i.test(message) &&
-    /\b(create|make|generate|download|export|convert|prepare|build)\b/i.test(
-      message
-    );
+ const asksForPdf =
+  /\b(pdf|document)\b/i.test(message) &&
+  /\b(create|make|generate|download|export|convert|prepare|build|give|send|turn|save)\b/i.test(message);
 
   // Detect intent
   const intent =
@@ -178,7 +176,7 @@ export const POST = handle(async (req) => {
         false,
         {
           temperature: 0.5,
-          maxTokens: 2000,
+          maxTokens: 1200,
         }
       );
     }

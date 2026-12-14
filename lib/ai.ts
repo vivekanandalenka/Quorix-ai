@@ -58,7 +58,7 @@ export async function groqChat(
         messages,
         temperature: options.temperature ?? 0.7,
         // More room, because reasoning models also spend tokens thinking
-        max_tokens: options.maxTokens ?? 4096,
+       max_tokens: options.maxTokens ?? 1024,
         // Keeps gpt-oss thinking short so the full answer fits
         ...(model.includes("gpt-oss")
           ? { reasoning_effort: "low" }
