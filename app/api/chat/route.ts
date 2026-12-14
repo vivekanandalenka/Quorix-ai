@@ -96,10 +96,17 @@ export const POST = handle(async (req) => {
         : message.length <= 400 && !message.includes("```")
           ? await detectIntent(
               message,
-              chat.messages.slice(-4).map((m: any) => ({
-                role: m.role,
-                content: m.content,
-              }))
+              chat.messages
+  .slice(-4)
+  .filter(
+    (m: any) =>
+      ["user", "assistant"].includes(m.role) &&
+      typeof m.content === "string"
+  )
+  .map((m: any) => ({
+    role: m.role,
+    content: m.content,
+  }))
             )
           : null
       : null;
@@ -219,11 +226,16 @@ export const POST = handle(async (req) => {
 
   else {
     const history: LLMMessage[] = chat.messages
-      .slice(-20)
-      .map((m: any) => ({
-        role: m.role,
-        content: m.content,
-      }));
+  .slice(-20)
+  .filter(
+    (m: any) =>
+      ["user", "assistant"].includes(m.role) &&
+      typeof m.content === "string"
+  )
+  .map((m: any) => ({
+    role: m.role,
+    content: m.content,
+  }));
 
     const current: LLMMessage = images.length
       ? {
