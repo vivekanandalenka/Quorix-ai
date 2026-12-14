@@ -227,6 +227,10 @@ export default function Home() {
 
       const savedChat = data.chat;
 
+      console.log("PDF API RESPONSE:", data);
+console.log("SAVED CHAT MESSAGES:", savedChat?.messages);
+console.log("PDF URL:", data.fileUrl);
+
 if (!savedChat || savedChat.projectId) {
   throw new Error("This is not a normal chat.");
 }
