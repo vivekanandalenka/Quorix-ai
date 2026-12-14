@@ -227,12 +227,33 @@ export default function Home() {
 
       const savedChat = data.chat;
 
-      if (!savedChat || savedChat.projectId) {
-        throw new Error("This is not a normal chat.");
-      }
+if (!savedChat || savedChat.projectId) {
+  throw new Error("This is not a normal chat.");
+}
 
-      setChatId(savedChat._id);
-      setMessages(savedChat.messages || []);
+// Keep the PDF details even if they are only in the API response.
+const savedMessages: Msg[] = [...(savedChat.messages || [])];
+
+if (data.fileUrl) {
+  const assistantIndex = savedMessages
+    .map((message) => message.role)
+    .lastIndexOf("assistant");
+
+  if (assistantIndex !== -1) {
+    savedMessages[assistantIndex] = {
+      ...savedMessages[assistantIndex],
+      fileUrl:
+        savedMessages[assistantIndex].fileUrl || data.fileUrl,
+      fileName:
+        savedMessages[assistantIndex].fileName ||
+        data.fileName ||
+        "document.pdf",
+    };
+  }
+}
+
+setChatId(savedChat._id);
+setMessages(savedMessages);
 
       localStorage.setItem(
         NORMAL_CHAT_KEY,
